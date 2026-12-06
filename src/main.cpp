@@ -18,6 +18,7 @@
 #include "display/oled.h"
 #include "board/status_led.h"
 #include "mqtt/mqtt_service.h"
+#include "fbh/fbh.h"
 #include "mail/mail_service.h"
 #include "storage/sd_log.h"
 #include "network/net_manager.h"
@@ -101,6 +102,7 @@ void setup() {
                  c.hw.radio.write_readback_ok, board::frontend().type);
   api::serialLog("info", "oled %s", c.hw.oled_present ? "found" : "not found");
 
+  fbh::begin();  // floor heating sensors (own task, core 0); no-op without FBH_ENABLED
   scanner::metersBegin();
   scanner::discoveryBegin();
   {

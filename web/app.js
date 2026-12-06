@@ -379,7 +379,7 @@ const ROUTES = {
   telegrams: ['Live-Telegramme', renderTelegrams], radio: ['Funkkonfiguration', renderRadio],
   stats: ['Analyse und Statistik', renderStats], network: ['Netzwerk', renderNetwork],
   captures: ['Aufzeichnung', renderStorage], history: ['Verbrauchsverlauf', renderHistory], mail: ['E-Mail-Berichte', renderMail],
-  mqtt: ['MQTT / Home Assistant', renderMqtt], display: ['Display und LED', renderDisplay],
+  fbh: ['Fußbodenheizung', renderFbh], mqtt: ['MQTT / Home Assistant', renderMqtt], display: ['Display und LED', renderDisplay],
   system: ['System und Diagnose', renderSystem], compat: ['Kompatibilität', renderCompat], help: ['Hilfe', renderHelp], info: ['Info', renderInfo],
 };
 function route() {
@@ -398,6 +398,87 @@ function route() {
   closeMenu();
   $('#view').innerHTML = '<p class="muted">Lade…</p>';
   r[1]().catch((e) => { $('#view').innerHTML = `<div class="notice err">Fehler: ${esc(e.message)}</div>`; });
+}
+
+
+/* ---------- Fußbodenheizung (FHZ-Monitor, Fork-Erweiterung) ---------- */
+const FBH_STATE = { ok: ['ok', 'ok'], missing: ['nicht gefunden', 'err'], error: ['Lesefehler', 'err'], waiting: ['wartet', ''] };
+const fbhT = (v, u = '°C') => (v == null ? '–' : Number(v).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 2 }) + ' ' + u);
+async function renderFbh() {
+  const f = await api('GET', '/fbh');
+  if (!f.available) {
+    $('#view').innerHTML = `<div class="notice">Diese Firmware enthält die Fußbodenheizungs-Erweiterung nicht (${esc(f.reason || '')}). Sie ist Teil des Builds <span class="mono">heltec_v4_fbh</span>.</div>`;
+    return;
+  }
+  const cfg = f.config;
+  const romOpts = (sel) => '<option value="">– keiner –</option>' + cfg.sensors.map((x) => `<option value="${esc(x.rom)}" ${x.rom === sel ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+  $('#view').innerHTML = `<div id="fb-root">
+    <div class="grid">
+      <div class="panel"><div class="panel-head"><h2>Heizkreise</h2><span class="small muted" id="fb-age"></span></div><div class="tablewrap" id="fb-circ"></div></div>
+      <div class="panel"><h2>Ventile</h2><div class="tablewrap" id="fb-valves"></div></div>
+    </div>
+    <div class="panel"><div class="panel-head"><h2>Temperaturfühler</h2><button type="button" id="fb-scan">Busse neu durchsuchen</button></div>
+      <div id="fb-buses" class="small muted"></div><div class="tablewrap" id="fb-sens"></div>
+      <div id="fb-unassigned"></div></div>
+    <form class="panel" id="fb-form" novalidate><h2>Einstellungen</h2>
+      <label class="check"><input type="checkbox" id="fb-en" ${cfg.enabled ? 'checked' : ''}> Fühler und Ventile auslesen</label>
+      <div class="formgrid"><div><label for="fb-int">Messintervall (s)</label><input id="fb-int" class="short" type="number" min="10" max="600" value="${esc(cfg.interval_s)}"></div></div>
+      <fieldset class="group"><legend>Fühler (Name je Adresse)</legend><div class="tablewrap"><table><thead><tr><th>Adresse</th><th>Name</th><th></th></tr></thead><tbody id="fb-cfg-s">
+        ${cfg.sensors.map((x, i) => `<tr><td class="mono">${esc(x.rom)}</td><td><input data-s="${i}" maxlength="31" value="${esc(x.name)}"></td><td><button type="button" data-del="${i}">Entfernen</button></td></tr>`).join('')}
+      </tbody></table></div></fieldset>
+      <fieldset class="group"><legend>Heizkreise (Spreizung = Vorlauf − Rücklauf)</legend><div class="tablewrap"><table><thead><tr><th>Name</th><th>Vorlauf</th><th>Rücklauf</th></tr></thead><tbody>
+        ${Array.from({ length: 8 }, (_, i) => { const c = cfg.circuits[i] || { name: '', vl: null, rl: null };
+          return `<tr><td><input data-cn="${i}" maxlength="31" value="${esc(c.name)}" placeholder="leer = unbenutzt"></td><td><select data-cv="${i}">${romOpts(c.vl)}</select></td><td><select data-cr="${i}">${romOpts(c.rl)}</select></td></tr>`; }).join('')}
+      </tbody></table></div></fieldset>
+      <fieldset class="group"><legend>Ventileingänge</legend><div class="tablewrap"><table><thead><tr><th>Kanal</th><th>GPIO</th><th>Name</th><th>Aktiv</th><th>Invertiert</th></tr></thead><tbody>
+        ${cfg.valves.map((v, i) => `<tr><td>K${i + 1}</td><td class="mono">${esc(v.gpio)}</td><td><input data-vn="${i}" maxlength="31" value="${esc(v.name)}"></td><td><input type="checkbox" data-vu="${i}" ${v.used ? 'checked' : ''}></td><td><input type="checkbox" data-vi="${i}" ${v.invert ? 'checked' : ''}></td></tr>`).join('')}
+      </tbody></table></div></fieldset>
+      <div class="actions"><button class="primary">Speichern</button><span class="small muted">Home Assistant übernimmt Namensänderungen automatisch (MQTT-Discovery).</span></div>
+    </form></div>`;
+  let sensors = cfg.sensors.map((x) => ({ ...x }));
+  const draw = (x) => {
+    $('#fb-age').textContent = `${fmtNum(x.cycles)} Messzyklen`;
+    $('#fb-buses').innerHTML = x.buses.map((b) => `${esc(b.name)}-Bus (GPIO ${esc(b.gpio)}): ${b.presence ? fmtNum(b.found) + ' Fühler gefunden' : '<b>keine Antwort</b>'}`).join(' · ');
+    $('#fb-circ').innerHTML = !x.circuits.length ? '<p class="muted">Keine Heizkreise eingerichtet.</p>'
+      : `<table><thead><tr><th>Kreis</th><th class="num">Vorlauf</th><th class="num">Rücklauf</th><th class="num">Spreizung</th></tr></thead><tbody>${x.circuits.map((c) =>
+        `<tr><td>${esc(c.name)}</td><td class="num">${fbhT(c.vl_c)}</td><td class="num">${fbhT(c.rl_c)}</td><td class="num"><b>${fbhT(c.spread_k, 'K')}</b></td></tr>`).join('')}</tbody></table>`;
+    $('#fb-valves').innerHTML = `<table><thead><tr><th>Kanal</th><th>Name</th><th>Zustand</th></tr></thead><tbody>${x.valves.filter((v) => v.used).map((v) =>
+      `<tr><td>K${v.channel}</td><td>${esc(v.name)}</td><td>${v.on ? pill('offen', 'ok') : pill('zu')}</td></tr>`).join('')}</tbody></table>`;
+    $('#fb-sens').innerHTML = `<table><thead><tr><th>Name</th><th>Bus</th><th class="num">Temperatur</th><th>Status</th><th class="num">CRC-Fehler</th></tr></thead><tbody>${x.sensors.map((s) => {
+      const [t, c] = FBH_STATE[s.state] || [s.state, ''];
+      return `<tr><td>${esc(s.name)}<div class="small muted mono">${esc(s.rom)}</div></td><td>${esc(s.bus || '–')}</td><td class="num">${fbhT(s.temp_c)}</td><td>${pill(t, c)}</td><td class="num">${fmtNum(s.crc_errors)}</td></tr>`; }).join('')}</tbody></table>`;
+    $('#fb-unassigned').innerHTML = !x.unassigned.length ? '' : `<h3>Neue Fühler ohne Namen</h3><p class="small muted">Diese Fühler antworten auf dem Bus, sind aber noch nicht eingetragen.</p>
+      <table><tbody>${x.unassigned.map((u) => `<tr><td class="mono">${esc(u.rom)}</td><td>${esc(u.bus)}-Bus</td><td><button type="button" data-add="${esc(u.rom)}" data-bus="${esc(u.bus)}">Übernehmen</button></td></tr>`).join('')}</tbody></table>`;
+  };
+  draw(f);
+  every(5000, async () => { if (S.route === 'fbh') draw(await api('GET', '/fbh')); });
+  $('#fb-scan').onclick = async () => { await api('POST', '/fbh/scan'); toast('Suche gestartet – Ergebnis in wenigen Sekunden'); };
+  const collect = () => {
+    document.querySelectorAll('#fb-cfg-s input[data-s]').forEach((el) => { sensors[+el.dataset.s].name = el.value.trim(); });
+    const circuits = [];
+    for (let i = 0; i < 8; i++) {
+      const n = $(`[data-cn="${i}"]`).value.trim();
+      if (n) circuits.push({ name: n, vl: $(`[data-cv="${i}"]`).value || null, rl: $(`[data-cr="${i}"]`).value || null });
+    }
+    const valves = cfg.valves.map((_, i) => ({ name: $(`[data-vn="${i}"]`).value.trim(), used: $(`[data-vu="${i}"]`).checked, invert: $(`[data-vi="${i}"]`).checked }));
+    return { enabled: $('#fb-en').checked, interval_s: +$('#fb-int').value, sensors, circuits, valves };
+  };
+  const save = async (body) => { await api('PUT', '/fbh', body); toast('Gespeichert'); renderFbh(); };
+  $('#fb-root').addEventListener('click', async (e) => {
+    const add = e.target.closest('[data-add]'), del = e.target.closest('[data-del]');
+    if (add) {
+      const body = collect();
+      body.sensors.push({ rom: add.dataset.add, name: `${add.dataset.bus} ${add.dataset.add.slice(-6)}` });
+      await save(body).catch((er) => toast('Fehler: ' + er.message));
+    } else if (del) {
+      const body = collect();
+      const rom = body.sensors[+del.dataset.del].rom;
+      body.sensors.splice(+del.dataset.del, 1);
+      body.circuits.forEach((c) => { if (c.vl === rom) c.vl = null; if (c.rl === rom) c.rl = null; });
+      await save(body).catch((er) => toast('Fehler: ' + er.message));
+    }
+  });
+  $('#fb-form').onsubmit = async (e) => { e.preventDefault(); await save(collect()).catch((er) => toast('Fehler: ' + er.message)); };
 }
 
 /* ---------- Dashboard ---------- */
@@ -2038,12 +2119,18 @@ async function loadManufacturers() {
 
 /* ---------- Help ---------- */
 const HELP_TOC = [['h-start', 'Kurzstart'], ['h-setup', 'Einrichtung'], ['h-pages', 'Seiten'], ['h-radio', 'Funkmodi'], ['h-values', 'Verbrauchswerte'],
-  ['h-crypt', 'Verschlüsselung'], ['h-store', 'Aufzeichnung'], ['h-mqtt', 'MQTT'], ['h-mail', 'E-Mail'], ['h-led', 'Display und LED'], ['h-trouble', 'Fehlersuche'],
+  ['h-crypt', 'Verschlüsselung'], ['h-store', 'Aufzeichnung'], ['h-mqtt', 'MQTT'], ['h-fbh', 'Fußbodenheizung'], ['h-mail', 'E-Mail'], ['h-led', 'Display und LED'], ['h-trouble', 'Fehlersuche'],
   ['h-terms', 'Begriffe'], ['h-api', 'API'], ['h-usb', 'USB'], ['h-boards', 'Boards']];
 async function renderHelp() {
   const sec = (id, title, body) => `<div class="panel" id="${id}"><h2>${esc(title)}</h2>${body}</div>`;
   $('#view').innerHTML = `<div class="panel"><div class="toc" role="navigation" aria-label="Inhalt der Hilfe">${HELP_TOC.map(([id, t]) => `<button type="button" data-to="${id}">${esc(t)}</button>`).join('')}</div>
       <p class="small muted" style="margin:8px 0 0">Version, Lizenz und verwendete Komponenten stehen unter <a href="#/info">Info</a>.</p></div>
+  ${sec('h-fbh', 'Fußbodenheizung (FHZ-Monitor)', `<p>Nur im Build <span class="mono">heltec_v4_fbh</span> für die FHZ-Monitor-Platine: zwei 1-Wire-Busse mit DS18B20 (Vorlauf GPIO 4, Rücklauf GPIO 6) und acht Ventileingänge über Optokoppler (K1–K8 = GPIO 38, 39, 40, 41, 42, 47, 48, 3).</p>
+    <ul><li>Fühler werden über ihre 64-Bit-Adresse zugeordnet (gleiche Schreibweise wie die <span class="mono">address</span> in ESPHome). Neue Fühler erscheinen nach „Busse neu durchsuchen“ und lassen sich per Klick übernehmen.</li>
+    <li>Ein Heizkreis verbindet einen Vorlauf- und einen Rücklauffühler; die Spreizung ist Vorlauf minus Rücklauf.</li>
+    <li>Ventile sind „offen“, solange am Eingang die 24-V-Ansteuerung des Stellantriebs anliegt (300 ms entprellt). „Invertiert“ dreht die Logik um.</li>
+    <li>In Home Assistant erscheint ein eigenes Gerät <b>Fußbodenheizung</b> mit Temperaturen, Spreizungen und Ventilen. Antwortet ein Fühler nicht mehr, wird er nach 15 Minuten „nicht verfügbar“.</li>
+    <li>Das Auslesen läuft in einem eigenen Task auf Kern 0 mit niedriger Priorität; der Funkempfang auf Kern 1 wird dadurch nicht gebremst.</li></ul>`)}
   ${sec('h-start', 'Kurzstart', `<ol>
     <li>Eigene Zählernummer unter „Eigene Zähler“ eintragen (8 Stellen vom Typenschild) – oder unter „Geräte in Reichweite“ den eigenen Zähler suchen und per Klick übernehmen.</li>
     <li>Empfang läuft standardmäßig im Profil C1T1 (868,95 MHz). Die Antenne möglichst nahe am Zähler und nicht direkt an Metall platzieren.</li>
@@ -2137,6 +2224,7 @@ const THIRD_PARTY = [
   ['ArduinoJson', '7.4.3', 'MIT', 'https://github.com/bblanchon/ArduinoJson'],
   ['ESP8266 and ESP32 OLED driver for SSD1306 displays', '4.6.2', 'MIT', 'https://github.com/ThingPulse/esp8266-oled-ssd1306'],
   ['PubSubClient', '2.8', 'MIT', 'https://github.com/knolleary/pubsubclient'],
+  ['OneWire (nur Build heltec_v4_fbh)', '2.3.8', 'MIT-artig (Jim Studt, Paul Stoffregen u. a.)', 'https://github.com/PaulStoffregen/OneWire'],
   ['QR Code generator (Nayuki, ESP-IDF-Komponente qrcode)', '4.4.7', 'MIT (Wrapper: Apache-2.0)', 'https://github.com/nayuki/QR-Code-generator'],
   ['Mozilla-Stammzertifikate (über certifi)', 'eingebettet', 'MPL-2.0', 'https://github.com/certifi/python-certifi'],
   ['Herstellerliste (DLMS-FLAG-Kennungen) aus wmbusmeters', 'eingebettet', 'CC0-1.0', 'https://github.com/wmbusmeters/wmbusmeters'],

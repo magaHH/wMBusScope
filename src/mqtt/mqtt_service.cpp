@@ -12,6 +12,7 @@
 #include "api/serial_api.h"
 #include "board_profile.h"
 #include "core/lazy_mutex.h"
+#include "fbh/fbh.h"
 #include "network/net_manager.h"
 #include "scanner/meters.h"
 #include "scanner/radio_task.h"
@@ -508,6 +509,173 @@ void announceGateway() {
   pubDiscovery(topic, d);
 }
 
+
+// ---- FBH (floor heating monitor, fork extension) -----------------------------
+// Own HA device "Fußbodenheizung" (via the gateway). One retained state topic
+// per entity: <base>/fbh/<key>. Sensors carry expire_after, so a sensor that
+// stops answering becomes "unavailable" in HA instead of showing an old value.
+
+fbh::Snapshot g_fbh;              // task only
+uint32_t g_fbh_cfg_done = 0;      // cfg_gen of the last discovery (0 = none)
+uint32_t g_fbh_pub_gen = 0;       // gen of the last state publish
+uint32_t g_fbh_last_pub_ms = 0;
+constexpr uint32_t kFbhRepublishMs = 5UL * 60UL * 1000UL;
+constexpr size_t kFbhMaxKeys = fbh::kMaxSensors + fbh::kMaxCircuits + fbh::kMaxValves;
+char g_fbh_keys[kFbhMaxKeys][24];  // "<component>:<key>" announced since boot
+size_t g_fbh_nkeys = 0;
+
+void fbhNode(char* out, size_t cap) { snprintf(out, cap, "%s_fbh", g_node); }
+
+void addFbhDevice(JsonObject dev) {
+  char node[40];
+  fbhNode(node, sizeof(node));
+  dev["identifiers"].to<JsonArray>().add(node);
+  dev["name"] = "Fußbodenheizung";
+  dev["manufacturer"] = "wMBusScope (DIY)";
+  dev["model"] = "FHZ-Monitor (DS18B20 + Ventileingänge)";
+  dev["sw_version"] = MS_FW_VERSION;
+  dev["via_device"] = g_node;
+}
+
+void fbhStateTopic(char* out, size_t cap, const char* key) { snprintf(out, cap, "%s/fbh/%s", g_base, key); }
+
+bool fbhKeyListed(const char* comp_key, const char* const* now, size_t n) {
+  for (size_t i = 0; i < n; ++i)
+    if (!strcmp(now[i], comp_key)) return true;
+  return false;
+}
+
+void announceFbh(const fbh::Snapshot& s) {
+  char node[40], topic[160], st[96], avail[96], uid[72];
+  fbhNode(node, sizeof(node));
+  snprintf(avail, sizeof(avail), "%s/status", g_base);
+  static char cur[kFbhMaxKeys][24];
+  const char* curp[kFbhMaxKeys];
+  size_t ncur = 0;
+  // expire: four missed cycles (interval unknown here: 30 s default, max 600 s)
+  const uint32_t expire = 900;
+  for (size_t i = 0; i < s.n_sensors; ++i) {
+    JsonDocument d;
+    fbhStateTopic(st, sizeof(st), s.sensors[i].key);
+    snprintf(uid, sizeof(uid), "%s_%s", node, s.sensors[i].key);
+    d["name"] = s.sensors[i].name;
+    d["unique_id"] = uid;
+    d["state_topic"] = st;
+    d["availability_topic"] = avail;
+    d["unit_of_measurement"] = "°C";
+    d["device_class"] = "temperature";
+    d["state_class"] = "measurement";
+    d["suggested_display_precision"] = 2;
+    d["expire_after"] = expire;
+    addOrigin(d);
+    addFbhDevice(d["device"].to<JsonObject>());
+    topicCfg(topic, sizeof(topic), "sensor", node, s.sensors[i].key);
+    pubDiscovery(topic, d);
+    snprintf(cur[ncur], 24, "sensor:%s", s.sensors[i].key);
+    curp[ncur] = cur[ncur];
+    ncur++;
+  }
+  for (size_t i = 0; i < s.n_circuits; ++i) {
+    JsonDocument d;
+    char name[48];
+    snprintf(name, sizeof(name), "Spreizung %s", s.circuits[i].name);
+    fbhStateTopic(st, sizeof(st), s.circuits[i].key);
+    snprintf(uid, sizeof(uid), "%s_%s", node, s.circuits[i].key);
+    d["name"] = name;
+    d["unique_id"] = uid;
+    d["state_topic"] = st;
+    d["availability_topic"] = avail;
+    d["unit_of_measurement"] = "K";
+    d["state_class"] = "measurement";
+    d["suggested_display_precision"] = 1;
+    d["expire_after"] = expire;
+    d["icon"] = "mdi:thermometer-lines";
+    addOrigin(d);
+    addFbhDevice(d["device"].to<JsonObject>());
+    topicCfg(topic, sizeof(topic), "sensor", node, s.circuits[i].key);
+    pubDiscovery(topic, d);
+    snprintf(cur[ncur], 24, "sensor:%s", s.circuits[i].key);
+    curp[ncur] = cur[ncur];
+    ncur++;
+  }
+  for (size_t i = 0; i < s.n_valves; ++i) {
+    if (!s.valves[i].used) continue;
+    JsonDocument d;
+    char name[48];
+    snprintf(name, sizeof(name), "Ventil %s", s.valves[i].name);
+    fbhStateTopic(st, sizeof(st), s.valves[i].key);
+    snprintf(uid, sizeof(uid), "%s_%s", node, s.valves[i].key);
+    d["name"] = name;
+    d["unique_id"] = uid;
+    d["state_topic"] = st;
+    d["availability_topic"] = avail;
+    d["payload_on"] = "ON";
+    d["payload_off"] = "OFF";
+    d["device_class"] = "opening";
+    addOrigin(d);
+    addFbhDevice(d["device"].to<JsonObject>());
+    topicCfg(topic, sizeof(topic), "binary_sensor", node, s.valves[i].key);
+    pubDiscovery(topic, d);
+    snprintf(cur[ncur], 24, "binary_sensor:%s", s.valves[i].key);
+    curp[ncur] = cur[ncur];
+    ncur++;
+  }
+  // Remove entities announced earlier (since boot) that are gone now.
+  for (size_t i = 0; i < g_fbh_nkeys; ++i) {
+    if (fbhKeyListed(g_fbh_keys[i], curp, ncur)) continue;
+    char comp[16];
+    const char* colon = strchr(g_fbh_keys[i], ':');
+    if (!colon) continue;
+    const size_t cl = static_cast<size_t>(colon - g_fbh_keys[i]);
+    if (cl >= sizeof(comp)) continue;
+    memcpy(comp, g_fbh_keys[i], cl);
+    comp[cl] = 0;
+    topicCfg(topic, sizeof(topic), comp, node, colon + 1);
+    pub(topic, "", 0, true);
+    fbhStateTopic(st, sizeof(st), colon + 1);
+    pub(st, "", 0, true);
+  }
+  for (size_t i = 0; i < ncur; ++i) strlcpy(g_fbh_keys[i], cur[i], sizeof(g_fbh_keys[i]));
+  g_fbh_nkeys = ncur;
+}
+
+void publishFbh(const fbh::Snapshot& s) {
+  char st[96], v[16];
+  for (size_t i = 0; i < s.n_sensors; ++i) {
+    if (!s.sensors[i].valid) continue;  // expire_after turns it unavailable in HA
+    fbhStateTopic(st, sizeof(st), s.sensors[i].key);
+    snprintf(v, sizeof(v), "%.2f", s.sensors[i].temp_c);
+    pubStr(st, v, true);
+  }
+  for (size_t i = 0; i < s.n_circuits; ++i) {
+    if (!s.circuits[i].valid) continue;
+    fbhStateTopic(st, sizeof(st), s.circuits[i].key);
+    snprintf(v, sizeof(v), "%.2f", s.circuits[i].spread_k);
+    pubStr(st, v, true);
+  }
+  for (size_t i = 0; i < s.n_valves; ++i) {
+    if (!s.valves[i].used) continue;
+    fbhStateTopic(st, sizeof(st), s.valves[i].key);
+    pubStr(st, s.valves[i].on ? "ON" : "OFF", true);
+  }
+}
+
+// Called about every second from the MQTT task while connected.
+void pollFbh(bool force) {
+  if (!fbh::enabled() && g_fbh_nkeys == 0) return;
+  const uint32_t gen = fbh::generation();
+  const uint32_t now = nowMs();
+  if (!force && gen == g_fbh_pub_gen && now - g_fbh_last_pub_ms < kFbhRepublishMs) return;
+  fbh::snapshot(g_fbh);
+  if (g_cur.discovery && (force || g_fbh.cfg_gen != g_fbh_cfg_done)) {
+    announceFbh(g_fbh);
+    g_fbh_cfg_done = g_fbh.cfg_gen;
+  }
+  publishFbh(g_fbh);
+  g_fbh_pub_gen = g_fbh.gen;
+  g_fbh_last_pub_ms = now;
+}
+
 void removeGateway(const char* disc_prefix) {
   char topic[160];
   for (const auto& s : kGatewaySensors) {
@@ -815,6 +983,20 @@ void removeAllDiscovery(const Config& old) {
   }
   saveAnnounced("");
   for (size_t i = 0; i < g_mp_n; ++i) g_mp[i].cfg_done = false;
+  // FBH entities (announced since boot)
+  char node[40], topic[160];
+  fbhNode(node, sizeof(node));
+  for (size_t i = 0; i < g_fbh_nkeys; ++i) {
+    const char* colon = strchr(g_fbh_keys[i], ':');
+    if (!colon || colon - g_fbh_keys[i] >= 16) continue;
+    char comp[16];
+    memcpy(comp, g_fbh_keys[i], colon - g_fbh_keys[i]);
+    comp[colon - g_fbh_keys[i]] = 0;
+    snprintf(topic, sizeof(topic), "%s/%s/%s/%s/config", old.disc_prefix, comp, node, colon + 1);
+    pub(topic, "", 0, true);
+  }
+  g_fbh_nkeys = 0;
+  g_fbh_cfg_done = 0;
 }
 
 // ---- state topics ---------------------------------------------------------------
@@ -1069,6 +1251,7 @@ void onConnected() {
   for (size_t i = 0; i < g_mp_n; ++i) g_mp[i].cfg_done = false;
   publishGatewayState();
   pollMeters(true);
+  pollFbh(true);
 }
 
 void disconnectClean() {
@@ -1196,12 +1379,14 @@ void task(void*) {
           for (size_t i = 0; i < g_mp_n; ++i) g_mp[i].cfg_done = false;
           publishGatewayState();
           pollMeters(true);
+          pollFbh(true);
           last_meter = now;
         }
         if (now - last_meter >= kMeterPollEveryMs) {
           last_meter = now;
           pollMeters(false);
           pollRaw();
+          pollFbh(false);
         }
         if (now - last_gw >= kGatewayStateEveryMs) {
           last_gw = now;

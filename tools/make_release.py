@@ -23,6 +23,7 @@ ESPTOOL = os.path.expanduser(os.path.join("~", ".platformio", "packages", "tool-
 BOARDS = {  # env -> (file name part, description, test status)
     "t3_v1_6_sx1276": ("t3-v1.6", "LILYGO T3 LoRa32 V1.6 / V1.6.1 (SX1276)", "im Dauerbetrieb getestet"),
     "heltec_v4_sx1262": ("heltec-v4", "Heltec WiFi LoRa 32 V4 (SX1262)", "im Dauerbetrieb getestet"),
+    "heltec_v4_fbh": ("heltec-v4-fbh", "Heltec WiFi LoRa 32 V4 + FHZ-Monitor-Platine (Fußbodenheizung)", "nicht auf Hardware getestet"),
     "t3_v1_3_sx1276": ("t3-v1.3", "LILYGO T3 V1.3 (SX1276)", "nicht auf Hardware getestet"),
     "ttgo_lora32_v1_0_sx1276": ("lora32-v1.0", "TTGO LoRa32 V1.0 (SX1276)", "nicht auf Hardware getestet"),
     "ttgo_lora32_v2_0_sx1276": ("lora32-v2.0", "TTGO LoRa32 V2.0 (SX1276)", "nicht auf Hardware getestet"),

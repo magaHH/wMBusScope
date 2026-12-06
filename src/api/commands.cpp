@@ -20,6 +20,7 @@
 #include "board/status_led.h"
 #include "mail/mail_service.h"
 #include "mqtt/mqtt_service.h"
+#include "fbh/fbh.h"
 #include "network/net_manager.h"
 #include "scanner/discovery.h"
 #include <Preferences.h>
@@ -967,6 +968,7 @@ CmdError dispatch(const char* cmd, JsonObjectConst args, JsonObject data, Transp
     i["history"] = board::kProfile.sd_cs >= 0;  // daily/monthly consumption from the SD card
     i["email_reports"] = true;
     i["mqtt"] = true;
+    i["fbh"] = fbh::enabled();
     i["mqtt_tls"] = false;
     i["home_assistant_discovery"] = true;
     i["ota"] = false;
@@ -1065,6 +1067,22 @@ CmdError dispatch(const char* cmd, JsonObjectConst args, JsonObject data, Transp
   }
   if (!strcmp(cmd, "mqtt")) {
     mqtt::fillStatus(data);
+    return {};
+  }
+  if (!strcmp(cmd, "fbh")) {
+    fbh::fillStatus(data);
+    return {};
+  }
+  if (!strcmp(cmd, "fbh_set")) {
+    const fbh::Result r = fbh::applyConfig(args);
+    if (r.code) return err(r.code, r.message);
+    fbh::fillStatus(data);
+    return {};
+  }
+  if (!strcmp(cmd, "fbh_scan")) {
+    const fbh::Result r = fbh::requestScan();
+    if (r.code) return err(r.code, r.message);
+    data["scan"] = "requested";
     return {};
   }
   if (!strcmp(cmd, "display")) {
@@ -1420,7 +1438,7 @@ CmdError dispatch(const char* cmd, JsonObjectConst args, JsonObject data, Transp
                           "display_action", "display_scan", "led", "led_set", "led_action", "storage_set", "storage_action",
                           "storage_format", "storage_files", "history", "mail", "mail_set", "mail_test", "mail_send",
                           "meter_key_set", "meter_key_clear", "catalog", "catalog_manufacturers", "catalog_families",
-                          "catalog_lookup", "help"})
+                          "catalog_lookup", "fbh", "fbh_set", "fbh_scan", "help"})
       a.add(c);
     return {};
   }

@@ -520,6 +520,24 @@ paths:
           application/json:
             schema: {$ref: '#/components/schemas/MqttConfig'}
       responses: {'202': {$ref: '#/components/responses/Ok'}, default: {$ref: '#/components/responses/Error'}}
+  /fbh:
+    get: {summary: "Floor heating monitor (build heltec_v4_fbh only): sensors with temperature and bus, unassigned sensors found on the buses, circuits with spread (VL - RL), valve inputs and the configuration. available=false in other builds.", responses: {'200': {$ref: '#/components/responses/Ok'}, default: {$ref: '#/components/responses/Error'}}}
+    put:
+      summary: "Change the floor heating configuration (NVS ms_fbh). Partial update: absent top-level keys stay unchanged; sensors/circuits/valves replace the whole list."
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: {type: boolean}
+                interval_s: {type: integer, minimum: 10, maximum: 600}
+                sensors: {type: array, maxItems: 16, items: {type: object, required: [rom, name], properties: {rom: {type: string, description: "16 hex digits, ESPHome address style (family code 28 in the lowest byte)"}, name: {type: string, maxLength: 31}}}}
+                circuits: {type: array, maxItems: 8, items: {type: object, required: [name], properties: {name: {type: string, maxLength: 31}, vl: {type: string, nullable: true}, rl: {type: string, nullable: true}}}}
+                valves: {type: array, maxItems: 8, items: {type: object, properties: {name: {type: string, maxLength: 31}, used: {type: boolean}, invert: {type: boolean}}}}
+      responses: {'200': {$ref: '#/components/responses/Ok'}, default: {$ref: '#/components/responses/Error'}}
+  /fbh/scan:
+    post: {summary: "Search both 1-Wire buses again (result in GET /fbh after a few seconds)", responses: {'200': {$ref: '#/components/responses/Ok'}, default: {$ref: '#/components/responses/Error'}}}
   /display:
     get: {summary: "Display state, effective hardware, configuration and a GPIO overview (usable pins, reasons, warnings)", parameters: [{name: gpio, in: query, description: "0 = without the GPIO overview (state refresh)", schema: {type: integer, enum: [0, 1], default: 1}}], responses: {'200': {$ref: '#/components/responses/Ok'}, default: {$ref: '#/components/responses/Error'}}}
     put:
