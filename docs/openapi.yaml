@@ -544,6 +544,15 @@ paths:
       responses: {'200': {$ref: '#/components/responses/Ok'}, default: {$ref: '#/components/responses/Error'}}
   /fbh/scan:
     post: {summary: "Search both 1-Wire buses again (result in GET /fbh after a few seconds)", responses: {'200': {$ref: '#/components/responses/Ok'}, default: {$ref: '#/components/responses/Error'}}}
+  /diagnostics/rawcap:
+    get: {summary: "FHZ fork: raw on-air frames captured for reception diagnostics (RAM only)", responses: {'200': {$ref: '#/components/responses/Ok'}, default: {$ref: '#/components/responses/Error'}}}
+    put:
+      summary: "FHZ fork: arm/disarm raw capture, set RSSI threshold and T1-only filter, clear"
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, properties: {arm: {type: boolean}, min_rssi_dbm: {type: integer}, t1_only: {type: boolean}, clear: {type: boolean}}}
+      responses: {'200': {$ref: '#/components/responses/Ok'}, default: {$ref: '#/components/responses/Error'}}
   /display:
     get: {summary: "Display state, effective hardware, configuration and a GPIO overview (usable pins, reasons, warnings)", parameters: [{name: gpio, in: query, description: "0 = without the GPIO overview (state refresh)", schema: {type: integer, enum: [0, 1], default: 1}}], responses: {'200': {$ref: '#/components/responses/Ok'}, default: {$ref: '#/components/responses/Error'}}}
     put:

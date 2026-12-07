@@ -415,11 +415,17 @@ ReadResult Sx1262::readFrame(uint8_t* buf, size_t cap, LengthFn len_fn, void* ct
 
     if (total == 0 && got >= kLengthBytes) {
       total = len_fn(buf, got, ctx);
-      if (total == 0 || total > cap) return ReadResult::HeaderInvalid;
+      if (total == 0 || total > cap) {
+        len = static_cast<uint16_t>(got);  // FHZ: bytes read, for rawcap diagnostics
+        return ReadResult::HeaderInvalid;
+      }
       if (got > total) got = total;  // bytes after the frame end are noise
     }
     if (total && got >= total) break;
-    if (total == 0 && got >= cap) return ReadResult::HeaderInvalid;
+    if (total == 0 && got >= cap) {
+      len = static_cast<uint16_t>(got);
+      return ReadResult::HeaderInvalid;
+    }
     // Sleep until the rest of the frame has arrived, at most kStreamPollMs.
     uint32_t wait_ms = 1;  // length still unknown: only a few bytes are missing
     if (total) {

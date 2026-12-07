@@ -28,6 +28,7 @@
 #include "scanner/processor.h"
 #include "scanner/radio_settings.h"
 #include "scanner/radio_task.h"
+#include "scanner/rawcap.h"
 #include "storage/sd_log.h"
 #include "wmbus_catalog.h"
 #include "wmbus_crypto.h"
@@ -1079,6 +1080,15 @@ CmdError dispatch(const char* cmd, JsonObjectConst args, JsonObject data, Transp
     fbh::fillStatus(data);
     return {};
   }
+  if (!strcmp(cmd, "rawcap")) {
+    scanner::rawcap::fill(data, true);
+    return {};
+  }
+  if (!strcmp(cmd, "rawcap_set")) {
+    scanner::rawcap::configure(args);
+    scanner::rawcap::fill(data, false);
+    return {};
+  }
   if (!strcmp(cmd, "fbh_scan")) {
     const fbh::Result r = fbh::requestScan();
     if (r.code) return err(r.code, r.message);
@@ -1438,7 +1448,7 @@ CmdError dispatch(const char* cmd, JsonObjectConst args, JsonObject data, Transp
                           "display_action", "display_scan", "led", "led_set", "led_action", "storage_set", "storage_action",
                           "storage_format", "storage_files", "history", "mail", "mail_set", "mail_test", "mail_send",
                           "meter_key_set", "meter_key_clear", "catalog", "catalog_manufacturers", "catalog_families",
-                          "catalog_lookup", "fbh", "fbh_set", "fbh_scan", "help"})
+                          "catalog_lookup", "fbh", "fbh_set", "fbh_scan", "rawcap", "rawcap_set", "help"})
       a.add(c);
     return {};
   }

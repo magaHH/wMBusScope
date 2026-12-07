@@ -251,6 +251,8 @@ const Route kRoutes[] = {
     {HTTP_GET, "/fbh", "fbh"},
     {HTTP_PUT, "/fbh", "fbh_set"},
     {HTTP_POST, "/fbh/scan", "fbh_scan"},
+    {HTTP_GET, "/diagnostics/rawcap", "rawcap"},
+    {HTTP_PUT, "/diagnostics/rawcap", "rawcap_set"},
     {HTTP_GET, "/display", "display"},
     {HTTP_PUT, "/display", "display_set"},
     {HTTP_POST, "/display/action", "display_action"},
