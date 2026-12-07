@@ -546,7 +546,7 @@ void fillStatus(JsonObject o) {
   o["available"] = g_started;
   o["enabled"] = g_cfg.enabled;
   o["cycles"] = g_cycles;
-  o["last_scan_ago_s"] = g_last_scan_ms ? (nowMs() - g_last_scan_ms) / 1000 : -1;
+  if (g_last_scan_ms) o["last_scan_ago_s"] = (nowMs() - g_last_scan_ms) / 1000; else o["last_scan_ago_s"] = nullptr;
   JsonArray buses = o["buses"].to<JsonArray>();
   for (uint8_t b = 0; b < 2; ++b) {
     JsonObject e = buses.add<JsonObject>();
@@ -569,7 +569,7 @@ void fillStatus(JsonObject o) {
     e["state"] = L.valid ? "ok" : (L.bus < 0 && g_last_scan_ms ? "missing" : (L.reads ? "error" : "waiting"));
     e["reads"] = L.reads;
     e["crc_errors"] = L.crc_errors;
-    e["age_s"] = L.last_ok_ms ? (nowMs() - L.last_ok_ms) / 1000 : -1;
+    if (L.last_ok_ms) e["age_s"] = (nowMs() - L.last_ok_ms) / 1000; else e["age_s"] = nullptr;
   }
   JsonArray u = o["unassigned"].to<JsonArray>();
   for (size_t j = 0; j < g_n_found; ++j) {

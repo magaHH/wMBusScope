@@ -5,11 +5,13 @@
 #include <ArduinoJson.h>
 #include <ESPAsyncWebServer.h>
 #include <LittleFS.h>
+#include <Update.h>
 #include <esp_heap_caps.h>
 #include <esp_random.h>
 #include <esp_timer.h>
 
 #include "commands.h"
+#include "serial_api.h"
 #include "core/auth.h"
 #include "core/system_info.h"
 #include "mail/mail_service.h"
@@ -237,6 +239,7 @@ const Route kRoutes[] = {
     {HTTP_POST, "/mail/send", "mail_send"},
     {HTTP_GET, "/jobs/{id}", "job"},
     {HTTP_POST, "/system/restart", "restart"},
+    {HTTP_POST, "/system/ota", "!not_implemented"},  // served by otaBody/otaDone (registered first)
     {HTTP_GET, "/access", "access"},
     {HTTP_PUT, "/access", "access_set"},
     {HTTP_GET, "/devices", "devices"},
@@ -656,6 +659,83 @@ void publisherTask(void*) {
 
 }  // namespace
 
+
+// ---- OTA update over WLAN (FHZ-Monitor fork) ----------------------------------
+// POST /api/v1/system/ota?target=app|web[&md5=<32 hex>], body = raw image
+// (application/octet-stream): app = firmware.bin, web = web.bin (LittleFS "spiffs").
+// Always needs the API token, also in the "open" access mode. Flash writes pause
+// the radio briefly (maintenance state); the device restarts after success.
+struct OtaState {
+  bool active = false;
+  bool failed = false;
+  bool web = false;
+  bool authed = false;
+  char err[64] = {0};
+  size_t written = 0;
+};
+OtaState g_ota;
+
+void otaBody(AsyncWebServerRequest* r, uint8_t* data, size_t len, size_t index, size_t total) {
+  if (index == 0) {
+    g_ota = OtaState{};
+    g_ota.authed = authorized(r);
+    if (!g_ota.authed) {
+      core::authRecordFailure();
+      g_ota.failed = true;
+      strlcpy(g_ota.err, "missing or invalid bearer token", sizeof(g_ota.err));
+      return;
+    }
+    const AsyncWebParameter* t = r->getParam("target");
+    g_ota.web = t && t->value() == "web";
+    if (g_ota.web) LittleFS.end();
+    const bool ok = g_ota.web ? Update.begin(total, U_SPIFFS, -1, LOW, "spiffs") : Update.begin(total, U_FLASH);
+    if (!ok) {
+      g_ota.failed = true;
+      snprintf(g_ota.err, sizeof(g_ota.err), "begin failed (%s)", Update.errorString());
+      return;
+    }
+    const AsyncWebParameter* m = r->getParam("md5");
+    if (m && m->value().length() == 32) Update.setMD5(m->value().c_str());
+    g_ota.active = true;
+    api::serialLog("info", "ota: %s update started, %u bytes", g_ota.web ? "web" : "firmware", static_cast<unsigned>(total));
+  }
+  if (g_ota.failed || !g_ota.active) return;
+  if (Update.write(data, len) != len) {
+    g_ota.failed = true;
+    snprintf(g_ota.err, sizeof(g_ota.err), "write failed (%s)", Update.errorString());
+    Update.abort();
+    return;
+  }
+  g_ota.written += len;
+  if (index + len == total) {
+    if (!Update.end(true)) {
+      g_ota.failed = true;
+      snprintf(g_ota.err, sizeof(g_ota.err), "end failed (%s)", Update.errorString());
+    }
+    g_ota.active = false;
+  }
+}
+
+void otaDone(AsyncWebServerRequest* r) {
+  JsonDocument d;
+  if (!g_ota.authed) {
+    sendError(r, "unauthorized", g_ota.err[0] ? g_ota.err : "missing or invalid bearer token", ++g_request_id);
+    return;
+  }
+  if (g_ota.failed || g_ota.active || g_ota.written == 0) {
+    if (g_ota.active) Update.abort();
+    if (g_ota.web) LittleFS.begin(false);
+    sendError(r, "update_failed", g_ota.err[0] ? g_ota.err : "incomplete upload", ++g_request_id);
+    return;
+  }
+  d["data"]["updated"] = g_ota.web ? "web" : "firmware";
+  d["data"]["bytes"] = g_ota.written;
+  d["data"]["restarting"] = true;
+  sendJson(r, 200, d);
+  api::serialLog("info", "ota: %s update ok, restarting", g_ota.web ? "web" : "firmware");
+  api::scheduleRestart(1500);
+}
+
 void httpBegin() {
   g_ws.onEvent(wsEvent);
   // Authentication at handshake via single-use ticket (POST /api/v1/ws/ticket).
@@ -672,6 +752,8 @@ void httpBegin() {
   });
   g_server.addHandler(&g_ws);
 
+  // OTA before the generic API handler (that one buffers bodies only up to kMaxBody).
+  g_server.on("/api/v1/system/ota", HTTP_POST, otaDone, nullptr, otaBody);
   g_api = new ApiHandler();
   g_server.addHandler(g_api);
 

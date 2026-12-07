@@ -520,6 +520,12 @@ paths:
           application/json:
             schema: {$ref: '#/components/schemas/MqttConfig'}
       responses: {'202': {$ref: '#/components/responses/Ok'}, default: {$ref: '#/components/responses/Error'}}
+  /system/ota:
+    post:
+      summary: "FHZ fork: firmware (target=app, firmware.bin) or web interface (target=web, web.bin) update over WLAN. Raw image as request body (application/octet-stream), optional md5 query parameter. Always requires the bearer token. Restarts after success."
+      parameters: [{name: target, in: query, schema: {type: string, enum: [app, web], default: app}}, {name: md5, in: query, schema: {type: string}}]
+      requestBody: {content: {application/octet-stream: {schema: {type: string, format: binary}}}}
+      responses: {'200': {$ref: '#/components/responses/Ok'}, default: {$ref: '#/components/responses/Error'}}
   /fbh:
     get: {summary: "Floor heating monitor (build heltec_v4_fbh only): sensors with temperature and bus, unassigned sensors found on the buses, circuits with spread (VL - RL), valve inputs and the configuration. available=false in other builds.", responses: {'200': {$ref: '#/components/responses/Ok'}, default: {$ref: '#/components/responses/Error'}}}
     put:

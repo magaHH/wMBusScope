@@ -971,7 +971,7 @@ CmdError dispatch(const char* cmd, JsonObjectConst args, JsonObject data, Transp
     i["fbh"] = fbh::enabled();
     i["mqtt_tls"] = false;
     i["home_assistant_discovery"] = true;
-    i["ota"] = false;
+    i["ota"] = true;
     i["payload_decoding_on_device"] = true;  // unencrypted EN 13757-3 records
     // Phase 1 (0.9.2): detected hardware and every feature with state/reason.
     // The booleans above stay for older clients.
