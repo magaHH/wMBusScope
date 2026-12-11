@@ -544,6 +544,17 @@ paths:
       responses: {'200': {$ref: '#/components/responses/Ok'}, default: {$ref: '#/components/responses/Error'}}
   /fbh/scan:
     post: {summary: "Search both 1-Wire buses again (result in GET /fbh after a few seconds)", responses: {'200': {$ref: '#/components/responses/Ok'}, default: {$ref: '#/components/responses/Error'}}}
+  /ir:
+    get: {summary: "FHZ fork: optical heat meter readout (IEC 62056-21): status, parsed values, raw telegram", responses: {'200': {$ref: '#/components/responses/Ok'}, default: {$ref: '#/components/responses/Error'}}}
+    put:
+      summary: "FHZ fork: configure optical readout (enabled, daily_hour, wake_baud, data_baud)"
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, properties: {enabled: {type: boolean}, daily_hour: {type: integer}, wake_baud: {type: integer}, data_baud: {type: integer}}}
+      responses: {'200': {$ref: '#/components/responses/Ok'}, default: {$ref: '#/components/responses/Error'}}
+  /ir/read:
+    post: {summary: "FHZ fork: trigger one optical readout now (costs meter battery)", responses: {'200': {$ref: '#/components/responses/Ok'}, default: {$ref: '#/components/responses/Error'}}}
   /diagnostics/rawcap:
     get: {summary: "FHZ fork: raw on-air frames captured for reception diagnostics (RAM only)", responses: {'200': {$ref: '#/components/responses/Ok'}, default: {$ref: '#/components/responses/Error'}}}
     put:
