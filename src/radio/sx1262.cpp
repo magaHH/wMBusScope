@@ -423,7 +423,7 @@ ReadResult Sx1262::readFrame(uint8_t* buf, size_t cap, LengthFn len_fn, void* ct
     }
     if (total && got >= total) break;
     if (total == 0 && got >= cap) {
-      len = static_cast<uint16_t>(got);
+      len = static_cast<uint16_t>(got);  // FHZ
       return ReadResult::HeaderInvalid;
     }
     // Sleep until the rest of the frame has arrived, at most kStreamPollMs.

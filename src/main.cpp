@@ -18,8 +18,8 @@
 #include "display/oled.h"
 #include "board/status_led.h"
 #include "mqtt/mqtt_service.h"
-#include "fbh/fbh.h"
-#include "ir/ir_meter.h"
+#include "fbh/fbh.h"  // FHZ
+#include "ir/ir_meter.h"  // FHZ
 #include "mail/mail_service.h"
 #include "storage/sd_log.h"
 #include "network/net_manager.h"
@@ -103,8 +103,8 @@ void setup() {
                  c.hw.radio.write_readback_ok, board::frontend().type);
   api::serialLog("info", "oled %s", c.hw.oled_present ? "found" : "not found");
 
-  fbh::begin();
-  irm::begin();  // floor heating sensors (own task, core 0); no-op without FBH_ENABLED
+  fbh::begin();  // FHZ: floor heating sensors (own task, core 0); no-op without FBH_ENABLED
+  irm::begin();  // FHZ: optical heat meter readout (idle until requested)
   scanner::metersBegin();
   scanner::discoveryBegin();
   {

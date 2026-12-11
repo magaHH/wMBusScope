@@ -193,7 +193,7 @@ void fillCapabilityFeatures(JsonObject f) {
   }
 
   // ---- misc ----
-  feat(f, "ota", "available");
+  feat(f, "ota", "available");  // FHZ: POST /system/ota
   if (p.bat_adc < 0) feat(f, "battery", "no_hardware", "Board hat laut Profil keine Akkumessung");
   else feat(f, "battery", "not_built", "Akkumessung ist noch nicht kalibriert und wird nicht angezeigt");
 }

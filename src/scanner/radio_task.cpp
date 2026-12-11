@@ -2,7 +2,7 @@
 
 #include <Arduino.h>
 #include <esp_timer.h>
-#include "rawcap.h"
+#include "rawcap.h"  // FHZ
 
 namespace scanner {
 
@@ -208,7 +208,7 @@ void readFrame() {
       g_counters.header_invalid.fetch_add(1, std::memory_order_relaxed);
       g_counters.rssi_header_invalid[rssiBin(f.rssi_dbm_x2)].fetch_add(1, std::memory_order_relaxed);
       classifyHeaderInvalid(f.air);
-      rawcap::offer(rawcap::Result::HeaderInvalid, f.rssi_dbm_x2, f.uptime_ms, f.air, len > radio::kLengthBytes ? len : radio::kLengthBytes);
+      rawcap::offer(rawcap::Result::HeaderInvalid, f.rssi_dbm_x2, f.uptime_ms, f.air, len > radio::kLengthBytes ? len : radio::kLengthBytes);  // FHZ
       armRx();
       return;
     case radio::ReadResult::Overrun:
@@ -228,7 +228,7 @@ void readFrame() {
   g_counters.rssi_complete[rssiBin(f.rssi_dbm_x2)].fetch_add(1, std::memory_order_relaxed);
 
   f.len = len;
-  rawcap::offer(rawcap::Result::Complete, f.rssi_dbm_x2, f.uptime_ms, f.air, len);
+  rawcap::offer(rawcap::Result::Complete, f.rssi_dbm_x2, f.uptime_ms, f.air, len);  // FHZ
   if (f.prefix_fixed) g_counters.c_prefix_fixed.fetch_add(1, std::memory_order_relaxed);
   if (xQueueSend(g_out, &f, 0) != pdTRUE) {
     g_counters.queue_drops.fetch_add(1, std::memory_order_relaxed);

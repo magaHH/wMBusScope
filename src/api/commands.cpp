@@ -20,7 +20,7 @@
 #include "board/status_led.h"
 #include "mail/mail_service.h"
 #include "mqtt/mqtt_service.h"
-#include "fbh/fbh.h"
+#include "fbh/fbh.h"  // FHZ
 #include "network/net_manager.h"
 #include "scanner/discovery.h"
 #include <Preferences.h>
@@ -28,8 +28,8 @@
 #include "scanner/processor.h"
 #include "scanner/radio_settings.h"
 #include "scanner/radio_task.h"
-#include "scanner/rawcap.h"
-#include "ir/ir_meter.h"
+#include "scanner/rawcap.h"  // FHZ
+#include "ir/ir_meter.h"  // FHZ
 #include "storage/sd_log.h"
 #include "wmbus_catalog.h"
 #include "wmbus_crypto.h"
@@ -970,7 +970,7 @@ CmdError dispatch(const char* cmd, JsonObjectConst args, JsonObject data, Transp
     i["history"] = board::kProfile.sd_cs >= 0;  // daily/monthly consumption from the SD card
     i["email_reports"] = true;
     i["mqtt"] = true;
-    i["fbh"] = fbh::enabled();
+    i["fbh"] = fbh::enabled();  // FHZ
     i["mqtt_tls"] = false;
     i["home_assistant_discovery"] = true;
     i["ota"] = true;
@@ -1081,6 +1081,7 @@ CmdError dispatch(const char* cmd, JsonObjectConst args, JsonObject data, Transp
     fbh::fillStatus(data);
     return {};
   }
+  // FHZ: IR head, raw capture and floor heating commands
   if (!strcmp(cmd, "ir")) {
     irm::fill(data, args["raw"] | true);
     return {};

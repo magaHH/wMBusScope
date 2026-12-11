@@ -1,5 +1,7 @@
 #include "rawcap.h"
 
+#ifdef FHZ_RAWCAP
+
 #include <freertos/FreeRTOS.h>
 #include <string.h>
 
@@ -87,6 +89,7 @@ void configure(JsonObjectConst a) {
 }
 
 void fill(JsonObject o, bool with_frames) {
+  o["available"] = true;
   o["armed"] = g_armed;
   o["min_rssi_dbm"] = g_min_x2 / 2;
   o["t1_only"] = g_t1_only;
@@ -121,3 +124,5 @@ void fill(JsonObject o, bool with_frames) {
 
 }  // namespace rawcap
 }  // namespace scanner
+
+#endif  // FHZ_RAWCAP
