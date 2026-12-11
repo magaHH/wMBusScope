@@ -1,3 +1,4 @@
+#include <stddef.h>
 #include <atomic>
 #include "meters.h"
 
@@ -60,16 +61,23 @@ struct Lock {
   ~Lock() { xSemaphoreGive(g_mux); }
 };
 
+// FHZ fork: blobs are stored with only `count` entries, so their size no
+// longer depends on kMaxMeters; any blob with enough bytes for its count loads.
+size_t nvsBytes(size_t count) { return offsetof(NvsBlob, cfg) + count * sizeof(MeterConfig); }
+size_t valBytes(size_t count) { return offsetof(PersistBlob, v) + count * sizeof(PersistValue); }
+
 bool save() {
-  NvsBlob b{};
+  static NvsBlob b;
+  b = NvsBlob{};
   b.version = kNvsVersion;
   b.count = static_cast<uint8_t>(g_count);
   for (size_t i = 0; i < g_count; ++i) b.cfg[i] = g_meters[i].cfg;
   Preferences p;
   if (!p.begin("ms_meters", false)) return false;
-  const size_t n = p.putBytes("list", &b, sizeof(b));
+  const size_t want = nvsBytes(b.count);
+  const size_t n = p.putBytes("list", &b, want);
   p.end();
-  return n == sizeof(b);
+  return n == want;
 }
 
 int findLocked(const char* id) {
@@ -137,10 +145,11 @@ void metersBegin() {
   g_mux = xSemaphoreCreateMutex();
   Preferences p;
   if (!p.begin("ms_meters", true)) return;  // namespace absent on first boot
-  NvsBlob b{};
+  static NvsBlob b;
+  b = NvsBlob{};
   const size_t n = p.getBytes("list", &b, sizeof(b));
   p.end();
-  if (n != sizeof(b) || b.version != kNvsVersion || b.count > kMaxMeters) return;
+  if (n < nvsBytes(0) || b.version != kNvsVersion || b.count > kMaxMeters || n < nvsBytes(b.count)) return;
   for (size_t i = 0; i < b.count; ++i) {
     char id[9];
     if (!normaliseMeterId(b.cfg[i].id, id)) continue;  // drop corrupt entries
@@ -165,7 +174,8 @@ void metersBegin() {
   if (!pv.begin("ms_mval", true)) return;
   const size_t nv = pv.getBytes("v1", &g_blob, sizeof(g_blob));
   pv.end();
-  if (nv != sizeof(g_blob) || g_blob.version != kValVersion || g_blob.count > kMaxMeters) return;
+  if (nv < valBytes(0) || g_blob.version != kValVersion || g_blob.count > kMaxMeters || nv < valBytes(g_blob.count))
+    return;
   for (size_t k = 0; k < g_blob.count; ++k) {
     const PersistValue& pvv = g_blob.v[k];
     if (!pvv.has_value) continue;
@@ -228,7 +238,8 @@ bool metersPersistIfDue(bool force) {
   Preferences p;
   bool ok = p.begin("ms_mval", false);
   if (ok) {
-    ok = p.putBytes("v1", &g_blob, sizeof(g_blob)) == sizeof(g_blob);
+    const size_t want = valBytes(g_blob.count);
+    ok = p.putBytes("v1", &g_blob, want) == want;
     p.end();
   }
   const uint32_t dt = micros() - t0;

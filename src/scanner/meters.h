@@ -10,7 +10,7 @@
 
 namespace scanner {
 
-constexpr size_t kMaxMeters = 8;
+constexpr size_t kMaxMeters = 16;  // FHZ fork: was 8 (NVS blobs are stored compact, old 8-entry blobs still load)
 constexpr size_t kIntervalHistory = 32;
 constexpr size_t kRssiHistory = 32;
 
